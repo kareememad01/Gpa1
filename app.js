@@ -1,1361 +1,656 @@
-/**
- * معدلي — Egyptian University GPA Calculator
- * Pure Vanilla JavaScript (no frameworks, no external APIs, no tracking)
- *
- * ============================================================================
- * WORKED EXAMPLES (also executed automatically in the footer verification panel)
- * ============================================================================
- * Example 1 — Semester GPA (Standard 4.0 Scale):
- *   - Course 1: 3 hrs, A  (4.0) => 12.0 pts
- *   - Course 2: 3 hrs, B+ (3.3) =>  9.9 pts
- *   - Course 3: 4 hrs, A- (3.7) => 14.8 pts
- *   - Course 4: 2 hrs, C+ (2.3) =>  4.6 pts
- *   Total Hours = 12, Total Points = 41.3
- *   Expected Semester GPA = 41.3 / 12 = 3.441666... => 3.44
- *
- * Example 2 — Cumulative GPA:
- *   - Previous GPA = 3.20, Previous Hours = 60 => 192.0 pts
- *   - Current Semester = 15 hrs, 54.0 pts (Semester GPA = 3.60)
- *   Total Hours = 75, Total Points = 246.0
- *   Expected Cumulative GPA = 246.0 / 75 = 3.28
- *
- * Example 3 — Target GPA Planner (Achievable):
- *   - Previous GPA = 2.80, Previous Hours = 45 => 126.0 pts
- *   - Planned Term Hours = 15 => Total Hours = 60
- *   - Target Cumulative GPA = 3.00 => Required Total Points = 180.0
- *   - Required Semester Points = 180.0 - 126.0 = 54.0
- *   Expected Required Semester GPA = 54.0 / 15 = 3.60
- *
- * Example 4 — Target GPA Planner (Unreachable in One Term):
- *   - Previous GPA = 2.00, Previous Hours = 90 => 180.0 pts
- *   - Planned Term Hours = 15 => Total Hours = 105
- *   - Target Cumulative GPA = 3.00 => Required Semester GPA = 9.00 (> 4.00)
- *   Expected Max Possible Cumulative GPA = (180.0 + 15 * 4.0) / 105 = 2.29
- * ============================================================================
- */
+/* ==========================================================================
+   app.js — GPA Calculator (vanilla JS, no frameworks, no external APIs)
+   Sections:
+     1) Grade scale + i18n dictionary
+     2) State (localStorage persistence)
+     3) Pure calculation functions (also used by the self-tests)
+     4) Rendering (course rows, scale settings)
+     5) Live recalculation + count-up animation
+     6) Validation
+     7) Target planner
+     8) Copy / Share / Reset / Theme / Language
+     9) Self-tests (3 worked examples)
+    10) Init
+   ========================================================================== */
+"use strict";
 
-(function () {
-  'use strict';
+/* ---------- 1) Grade scale + i18n ---------- */
+var GRADE_ORDER = ["A+","A","A-","B+","B","B-","C+","C","C-","D+","D","F"];
+var DEFAULT_SCALE = {"A+":4.0,"A":4.0,"A-":3.7,"B+":3.3,"B":3.0,"B-":2.7,"C+":2.3,"C":2.0,"C-":1.7,"D+":1.3,"D":1.0,"F":0.0};
 
-  /* --------------------------------------------------------------------------
-     1. Constants, Default Grade Scales & Translations
-     -------------------------------------------------------------------------- */
-  const STORAGE_KEY = 'egypt_gpa_calculator_v1';
+var I18N = {
+  ar: {
+    brand:"STOPER — by Kareem Emad", darkMode:"الوضع الليلي", lightMode:"الوضع النهاري",
+    heroTitleA:"حاسبة المعدل التراكمي",
+    heroSub:"احسب معدل الترم والمعدل التراكمي بدقة، وخطّط للمعدل اللي محتاجه عشان توصل لهدفك — مصممة لطلاب الجامعات المصرية بنظام الساعات المعتمدة.",
+    badge1:"سلم 4.0 قابل للتعديل", badge2:"حفظ تلقائي على جهازك", badge3:"بدون حسابات أو إعلانات",
+    coursesTitle:"مواد الترم",
+    coursesSub:"أضف موادك وساعاتها وتقديرها — اسم المادة اختياري. النتيجة بتتحدث فوراً وانت بتكتب.",
+    colName:"اسم المادة (اختياري)", colHours:"الساعات", colGrade:"التقدير", colPoints:"النقاط",
+    addCourse:"إضافة مادة", courseNamePh:"مثال: فارماكولوجي", pointsWord:"نقطة",
+    cumTitle:"المعدل التراكمي",
+    cumSub:"دخّل معدلك التراكمي الحالي وساعاتك اللي خلصتها، وهنحسب التراكمي الجديد بعد ترمك الحالي.",
+    prevGpa:"المعدل التراكمي السابق", prevHours:"الساعات المنجزة سابقاً",
+    cumResultLabel:"المعدل التراكمي الجديد:", totalHoursAfter:"(إجمالي {h} ساعة)",
+    targetTitle:"مخطّط الهدف",
+    targetSub:"عايز توصل لمعدل تراكمي معين؟ هنقولك محتاج تجيب كام الترم ده بالظبط.",
+    targetGpa:"المعدل التراكمي المستهدف", plannedHours:"ساعات الترم المخططة",
+    settingsTitle:"إعدادات سلم التقديرات",
+    settingsSub:"الجامعات بتختلف في قيم التقديرات — عدّل أي قيمة وهتتطبق فوراً على كل الحسابات. الافتراضي هو سلم 4.0 القياسي.",
+    resetScale:"استعادة السلم الافتراضي",
+    disclaimer:"تنبيه: النتائج دي تقديرية لمساعدتك على التخطيط فقط، والمعدل الرسمي المعتمد هو اللي بتعلنه جامعتك وكليتك وفق لائحتها.",
+    testsTitle:"اختبارات الحساب (أمثلة محلولة)",
+    testsSub:"ثلاثة أمثلة محلولة يدوياً، والحاسبة بتتحقق منها تلقائياً عند فتح الصفحة:",
+    publishTitle:"النشر على GitHub Pages",
+    publishSub:"الموقع 3 ملفات جاهزة للنشر كما هي:",
+    publishFileNote:"(index.html + style.css + app.js — ارفعهم التلاتة مع بعض)",
+    resultTitle:"نتيجتك", semGpaLabel:"معدل الترم",
+    statHours:"إجمالي الساعات", statPoints:"إجمالي النقاط", statCum:"المعدل التراكمي", statCourses:"عدد المواد",
+    copy:"نسخ النتيجة", share:"مشاركة", resetAll:"تصفير الكل",
+    resetTitle:"تصفير كل البيانات؟",
+    resetBody:"هيتم مسح كل المواد والمعدلات المحفوظة، والبدء من جديد. الخطوة دي مش هينفع تتراجع عنها.",
+    cancel:"إلغاء", resetConfirm:"نعم، صفّر الكل",
+    footerNote:"حاسبة معدل تراكمي لطلاب الجامعات المصرية — بياناتك محفوظة على جهازك فقط.",
+    honorsExcellent:"امتياز", honorsVeryGood:"جيد جداً", honorsGood:"جيد", honorsPass:"مقبول", honorsWeak:"يحتاج تحسين",
+    errHours:"الساعات لازم تكون رقم أكبر من صفر.",
+    errPrevGpa:"دخّل معدل سابق صحيح بين 0 و {max}.",
+    errPrevHours:"الساعات السابقة لازم تكون رقم صفر أو أكبر.",
+    errTargetGpa:"دخّل معدل مستهدف صحيح بين 0 و {max}.",
+    errPlanned:"ساعات الترم المخططة لازم تكون أكبر من صفر.",
+    errCourses:"في مادة ساعاتها مش صحيحة — راجع الصفوف المحددة بالأحمر.",
+    errScale:"قيمة التقدير لازم تكون رقم بين 0 و 5.",
+    needLabel:"المعدل المطلوب الترم ده:",
+    verdictOk:"تقدر توصل لهدفك لو جبت معدل {g} أو أعلى في {h} ساعة الترم ده. بالتوفيق!",
+    verdictImpossible:"للأسف الهدف ده مش ممكن الترم ده: محتاج معدل {g} وهو أعلى من أقصى معدل ممكن ({max}). جرّب هدفاً أقرب أو وزّعه على أكتر من ترم.",
+    verdictDone:"مبروك! هدفك متحقق أصلاً حتى قبل الترم ده — أي معدل هتجيبه هيحافظ عليك فوق الهدف أو قريب منه.",
+    verdictNeedData:"دخّل معدلك السابق وساعاته + الهدف وساعات الترم المخططة عشان نحسب لك المطلوب.",
+    toastCopied:"اتنسخت النتيجة — الصقها في أي مكان.",
+    toastCopyFail:"النسخ التلقائي مش متاح هنا — حدّد النتيجة وانسخها يدوياً.",
+    toastReset:"تم تصفير كل البيانات.",
+    toastScaleReset:"تمت استعادة سلم التقديرات الافتراضي.",
+    copyHead:"نتيجتي من حاسبة المعدل التراكمي GPA",
+    copySem:"معدل الترم: {g} من {max} ({h} ساعة، {n} مادة)",
+    copyCum:"المعدل التراكمي: {g}",
+    copyTarget:"هدفي: الوصول إلى {t} — المعدل المطلوب الترم ده: {g}",
+    testPass:"ناجح ✓", testFail:"فشل ✗",
+    del:"حذف المادة", up:"نقل المادة لأعلى", down:"نقل المادة لأسفل",
+    steps:[
+      "اعمل حساب مجاني على github.com لو مش عندك حساب.",
+      "اعمل مستودع (Repository) جديد باسم مثل gpa-calculator وخليه Public.",
+      "ارفع الملفات التلاتة index.html و style.css و app.js داخل المستودع (Upload files ثم Commit).",
+      "من صفحة المستودع ادخل على Settings ثم Pages من القائمة الجانبية.",
+      "في Build and deployment اختر Source: Deploy from a branch، والفرع main والمجلد / (root)، ثم Save.",
+      "استنى دقيقة أو اتنين، وهتلاقي رابط موقعك ظاهر في نفس صفحة Pages — غالباً: https://username.github.io/gpa-calculator/"
+    ]
+  },
+  en: {
+    brand:"STOPER — by Kareem Emad", darkMode:"Dark mode", lightMode:"Light mode",
+    heroTitleA:"GPA Calculator",
+    heroSub:"Calculate your semester and cumulative GPA accurately, and plan the exact GPA you need to reach your target — built for Egyptian university students on the credit-hour system.",
+    badge1:"Editable 4.0 scale", badge2:"Auto-saved on your device", badge3:"No accounts, no ads",
+    coursesTitle:"Semester Courses",
+    coursesSub:"Add your courses with their credit hours and grades — the course name is optional. Results update live as you type.",
+    colName:"Course name (optional)", colHours:"Hours", colGrade:"Grade", colPoints:"Points",
+    addCourse:"Add course", courseNamePh:"e.g. Pharmacology", pointsWord:"pts",
+    cumTitle:"Cumulative GPA",
+    cumSub:"Enter your current cumulative GPA and completed hours, and we will compute your new cumulative GPA after this semester.",
+    prevGpa:"Previous cumulative GPA", prevHours:"Previously completed hours",
+    cumResultLabel:"New cumulative GPA:", totalHoursAfter:"({h} total hours)",
+    targetTitle:"Target Planner",
+    targetSub:"Want to reach a specific cumulative GPA? We will tell you exactly what you need this semester.",
+    targetGpa:"Target cumulative GPA", plannedHours:"Planned semester hours",
+    settingsTitle:"Grade Scale Settings",
+    settingsSub:"Universities differ in grade values — edit any value and it applies instantly to all calculations. The default is the standard 4.0 scale.",
+    resetScale:"Restore default scale",
+    disclaimer:"Note: these results are an estimate to help you plan. Your official GPA is the one issued by your university and faculty under its own regulations.",
+    testsTitle:"Calculation Tests (worked examples)",
+    testsSub:"Three hand-solved examples — the calculator verifies itself against them automatically on page load:",
+    publishTitle:"Publish on GitHub Pages",
+    publishSub:"The site is 3 files, ready to publish as-is:",
+    publishFileNote:"(index.html + style.css + app.js — upload all three together)",
+    resultTitle:"Your Result", semGpaLabel:"Semester GPA",
+    statHours:"Total hours", statPoints:"Total points", statCum:"Cumulative GPA", statCourses:"Courses",
+    copy:"Copy result", share:"Share", resetAll:"Reset all",
+    resetTitle:"Reset all data?",
+    resetBody:"All saved courses and GPAs will be erased and you will start fresh. This cannot be undone.",
+    cancel:"Cancel", resetConfirm:"Yes, reset all",
+    footerNote:"A GPA calculator for Egyptian university students — your data is saved only on your device.",
+    honorsExcellent:"Excellent", honorsVeryGood:"Very Good", honorsGood:"Good", honorsPass:"Pass", honorsWeak:"Needs improvement",
+    errHours:"Credit hours must be a number greater than zero.",
+    errPrevGpa:"Enter a valid previous GPA between 0 and {max}.",
+    errPrevHours:"Previous hours must be zero or more.",
+    errTargetGpa:"Enter a valid target GPA between 0 and {max}.",
+    errPlanned:"Planned semester hours must be greater than zero.",
+    errCourses:"A course has invalid hours — check the rows highlighted in red.",
+    errScale:"Grade value must be a number between 0 and 5.",
+    needLabel:"GPA you need this semester:",
+    verdictOk:"You can reach your target with a semester GPA of {g} or higher across {h} hours this term. Good luck!",
+    verdictImpossible:"Unfortunately this target is not reachable this semester: it needs a GPA of {g}, above the maximum possible ({max}). Try a closer target or spread it over more semesters.",
+    verdictDone:"Great news! Your target is already secured before this semester — any GPA you earn keeps you at or near it.",
+    verdictNeedData:"Enter your previous GPA and hours, plus a target and planned semester hours, to compute what you need.",
+    toastCopied:"Result copied — paste it anywhere.",
+    toastCopyFail:"Automatic copy is not available here — select the result and copy it manually.",
+    toastReset:"All data has been reset.",
+    toastScaleReset:"Default grade scale restored.",
+    copyHead:"My result from the GPA Calculator",
+    copySem:"Semester GPA: {g} of {max} ({h} hours, {n} courses)",
+    copyCum:"Cumulative GPA: {g}",
+    copyTarget:"My target: reach {t} — GPA needed this semester: {g}",
+    testPass:"PASS ✓", testFail:"FAIL ✗",
+    del:"Delete course", up:"Move course up", down:"Move course down",
+    steps:[
+      "Create a free account on github.com if you do not have one.",
+      "Create a new public Repository named e.g. gpa-calculator.",
+      "Upload all three files — index.html, style.css and app.js — into the repository (Upload files, then Commit).",
+      "Open the repository Settings, then Pages in the side menu.",
+      "Under Build and deployment choose Source: Deploy from a branch, branch main, folder / (root), then Save.",
+      "Wait a minute or two — your site link will appear on the same Pages screen, usually: https://username.github.io/gpa-calculator/"
+    ]
+  }
+};
 
-  const GRADE_ORDER = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F'];
+/* ---------- 2) State ---------- */
+var STORAGE_KEY = "stoper-gpa-calculator-v1";
+var uidCounter = 1;
+function uid(){ return "c" + (uidCounter++) + "-" + Date.now().toString(36); }
 
-  const DEFAULT_SCALE = {
-    'A+': 4.0,
-    'A': 4.0,
-    'A-': 3.7,
-    'B+': 3.3,
-    'B': 3.0,
-    'B-': 2.7,
-    'C+': 2.3,
-    'C': 2.0,
-    'C-': 1.7,
-    'D+': 1.3,
-    'D': 1.0,
-    'F': 0.0
+function defaultState(){
+  return {
+    lang:"ar",
+    theme:null, /* null = follow system */
+    scale:Object.assign({}, DEFAULT_SCALE),
+    courses:[
+      {id:uid(), name:"", hours:3, grade:"A"},
+      {id:uid(), name:"", hours:2, grade:"B+"},
+      {id:uid(), name:"", hours:3, grade:"A-"}
+    ],
+    prevGpa:"", prevHours:"",
+    targetGpa:"", plannedHours:""
   };
-
-  const ALT_SCALE = {
-    'A+': 4.0,
-    'A': 3.7,
-    'A-': 3.4,
-    'B+': 3.2,
-    'B': 3.0,
-    'B-': 2.8,
-    'C+': 2.6,
-    'C': 2.4,
-    'C-': 2.2,
-    'D+': 2.0,
-    'D': 1.5,
-    'F': 0.0
-  };
-
-  const I18N = {
-    ar: {
-      pageTitle: 'معدلي | حاسبة المعدل التراكمي لطلاب الجامعات المصرية',
-      skipToMain: 'الانتقال إلى المحتوى الرئيسي',
-      brandName: 'معدلي',
-      brandTag: 'حاسبة GPA للجامعات المصرية',
-      headerActionsAria: 'إعدادات الواجهة',
-      scaleSettingsAria: 'فتح إعدادات سلم التقديرات',
-      themeToggleAria: 'تبديل الوضع الليلي',
-      scaleBtn: 'سلم التقديرات',
-      heroBadge: 'نظام الساعات المعتمدة • حفظ تلقائي على جهازك',
-      heroTitle: 'احسب معدلك الفصلي والتراكمي بدقة ووضوح',
-      heroSubtitle: 'أداة مجانية ومصممة خصيصاً لطلاب الجامعات المصرية لحساب المعدل الفصلي، التراكمي، وتخطيط المعدل المستهدف مع إمكانية تخصيص سلم التقديرات.',
-      semesterTitle: 'مواد الفصل الدراسي الحالي',
-      semesterDesc: 'أضف موادك، الساعات المعتمدة، والتقدير المتوقع. يمكنك إعادة ترتيب المواد بسهولة.',
-      resetBtn: 'إعادة ضبط',
-      colCourseName: 'اسم المادة (اختياري)',
-      colHours: 'الساعات',
-      colGrade: 'التقدير',
-      courseListAria: 'قائمة المواد الدراسية',
-      addCourseBtn: 'إضافة مادة جديدة',
-      cumulativeTitle: 'حساب المعدل التراكمي (Cumulative GPA)',
-      cumulativeDesc: 'أدخل معدلك التراكمي السابق ومجموع الساعات المجتازة لدمجها مع الفصل الحالي.',
-      optionalTag: 'اختياري',
-      prevGpaLabel: 'المعدل التراكمي السابق',
-      prevGpaPlaceholder: 'مثال: 3.25',
-      prevHoursLabel: 'الساعات المعتمدة السابقة',
-      prevHoursPlaceholder: 'مثال: 60',
-      targetTitle: 'مخطط المعدل المستهدف',
-      targetDesc: 'اعرف المعدل الفصلي المطلوب هذا الترم للوصول إلى المعدل التراكمي الذي تطمح إليه.',
-      plannerTag: 'تخطيط',
-      targetGpaLabel: 'المعدل التراكمي المستهدف',
-      targetGpaPlaceholder: 'مثال: 3.50',
-      targetHoursLabel: 'ساعات هذا الفصل (تلقائي من موادك)',
-      targetHoursPlaceholder: 'تلقائي',
-      resultTitle: 'نتيجة المعدل',
-      semesterGpaShort: 'المعدل الفصلي',
-      cumulativeGpaShort: 'المعدل التراكمي',
-      semesterHoursShort: 'ساعات الفصل',
-      totalHoursShort: 'إجمالي الساعات',
-      qualityPointsShort: 'نقاط الجودة',
-      copyBtn: 'نسخ النتيجة',
-      shareBtn: 'مشاركة',
-      disclaimerNote: 'ملاحظة: هذه النتائج تقديرية للمساعدة في التخطيط الدراسي؛ المعدل الرسمي المعتمد هو الصادر عن شؤون الطلاب أو نظام جامعتك.',
-      mobileBarAria: 'ملخص سريع للمعدل',
-      mobileSemLabel: 'الفصلي',
-      mobileCumLabel: 'التراكمي',
-      copyShortBtn: 'نسخ',
-      footerPrivacy: 'تعمل الحاسبة بالكامل داخل متصفحك بدون تتبع أو إعلانات، وتُحفظ بياناتك محلياً على جهازك فقط.',
-      testsSummary: 'اختبارات التحقق من الحسابات (أمثلة محلولة)',
-      scaleModalTitle: 'إعدادات سلم التقديرات',
-      scaleModalSubtitle: 'عدّل نقاط كل تقدير بما يتوافق مع لائحة كليتك أو جامعتك.',
-      closeModalAria: 'إغلاق النافذة',
-      presetsLabel: 'قوالب سريعة:',
-      presetStandard: 'القياسي (A+ = 4.0, A = 4.0)',
-      presetAlt: 'بديل (A+ = 4.0, A = 3.7)',
-      resetScaleBtn: 'استعادة الافتراضي',
-      saveScaleBtn: 'حفظ السلم',
-      resetModalTitle: 'تأكيد إعادة الضبط',
-      resetModalBody: 'سيتم مسح جميع المواد المدخلة وبيانات المعدل التراكمي والمستهدف والعودة إلى الوضع الافتراضي. هل تريد المتابعة؟',
-      cancelBtn: 'إلغاء',
-      confirmResetBtn: 'نعم، إعادة ضبط',
-      coursePlaceholder: 'مثال: مادة',
-      moveUpAria: 'تحريك المادة لأعلى',
-      moveDownAria: 'تحريك المادة لأسفل',
-      deleteCourseAria: 'حذف المادة',
-      courseCount: (n) => (n === 1 ? 'مادة واحدة' : n === 2 ? 'مادتان' : `${n} مواد`),
-      errHoursPositive: 'عدد الساعات المعتمدة يجب أن يكون رقماً موجباً أكبر من صفر.',
-      errHoursTooLarge: 'عدد الساعات المعتمدة يبدو كبيراً جداً (الحد الأقصى 20 ساعة للمادة).',
-      errPrevGpaRange: (max) => `المعدل السابق يجب أن يكون بين 0 و ${max.toFixed(2)}.`,
-      errPrevHoursNeg: 'الساعات السابقة يجب أن تكون صفراً أو رقماً موجباً.',
-      errPrevPair: 'أدخل الساعات السابقة أيضاً لحساب المعدل التراكمي بدقة.',
-      errTargetGpaRange: (max) => `المعدل المستهدف يجب أن يكون بين 0 و ${max.toFixed(2)}.`,
-      errTargetHoursPositive: 'ساعات الفصل يجب أن تكون رقماً موجباً أكبر من صفر.',
-      errScaleInvalid: 'جميع نقاط التقديرات يجب أن تكون أرقاماً غير سالبة (من 0 إلى 5).',
-      targetPrompt: 'أدخل المعدل التراكمي المستهدف أعلاه لمعرفة المعدل الفصلي المطلوب تحقيقه.',
-      targetNeedHours: 'أضف مادة واحدة على الأقل أو أدخل عدد ساعات الفصل لحساب المعدل المطلوب.',
-      targetAchievable: (req, max, letter) =>
-        `للوصول إلى هدفك، تحتاج إلى معدل فصلي لا يقل عن <span class="target-highlight">${req}</span> من ${max} (حوالي تقدير <strong>${letter}</strong>).`,
-      targetAlreadyDone: 'ممتاز! معدلك السابق يحقق هذا الهدف بالفعل أو يتجاوزه.',
-      targetUnreachable: (req, max, maxCum) =>
-        `الوصول لهذا الهدف في فصل واحد يتطلب <span class="target-highlight">${req}</span> وهو أعلى من الحد الأقصى (${max}). أقصى معدل تراكمي يمكنك الوصول إليه هذا الفصل هو <strong>${maxCum}</strong> إذا حققت ${max}.`,
-      standingExcellent: 'امتياز',
-      standingVeryGood: 'جيد جداً',
-      standingGood: 'جيد',
-      standingPass: 'مقبول',
-      standingProbation: 'ضعيف / إنذار',
-      standingNone: 'أضف موادك',
-      toastCopied: 'تم نسخ ملخص النتيجة بنجاح',
-      toastCopyFailed: 'تعذر النسخ التلقائي، يرجى المحاولة مرة أخرى',
-      toastShared: 'تمت مشاركة النتيجة',
-      toastScaleSaved: 'تم حفظ سلم التقديرات وتحديث الحسابات',
-      toastResetDone: 'تمت إعادة ضبط البيانات بنجاح',
-      shareTitle: 'نتيجة حساب المعدل — معدلي',
-      shareHeader: 'ملخص المعدل الدراسي (حاسبة معدلي):',
-      shareSemGpa: 'المعدل الفصلي',
-      shareSemHours: 'ساعات الفصل',
-      shareCumGpa: 'المعدل التراكمي',
-      shareTotalHours: 'إجمالي الساعات',
-      shareCoursesTitle: 'المواد:',
-      shareCourseDefault: 'مادة',
-      shareHoursUnit: 'س',
-      shareDisclaimer: 'ملاحظة: النتيجة تقديرية والمعدل الرسمي هو الصادر عن الجامعة.'
-    },
-    en: {
-      pageTitle: 'Moadaly | GPA Calculator for Egyptian University Students',
-      skipToMain: 'Skip to main content',
-      brandName: 'Moadaly',
-      brandTag: 'Egyptian University GPA Calculator',
-      headerActionsAria: 'Interface settings',
-      scaleSettingsAria: 'Open grade scale settings',
-      themeToggleAria: 'Toggle dark mode',
-      scaleBtn: 'Grade Scale',
-      heroBadge: 'Credit-Hour System • Auto-saved on your device',
-      heroTitle: 'Calculate your Semester & Cumulative GPA with clarity',
-      heroSubtitle: 'A free, distraction-free tool built for Egyptian university students to calculate semester GPA, cumulative GPA, and plan target grades with a customizable scale.',
-      semesterTitle: 'Current Semester Courses',
-      semesterDesc: 'Add your courses, credit hours, and expected grades. Reorder rows anytime.',
-      resetBtn: 'Reset',
-      colCourseName: 'Course Name (Optional)',
-      colHours: 'Credits',
-      colGrade: 'Grade',
-      courseListAria: 'Course list',
-      addCourseBtn: 'Add Course',
-      cumulativeTitle: 'Cumulative GPA',
-      cumulativeDesc: 'Enter your previous cumulative GPA and completed credit hours to combine with this semester.',
-      optionalTag: 'Optional',
-      prevGpaLabel: 'Previous Cumulative GPA',
-      prevGpaPlaceholder: 'e.g. 3.25',
-      prevHoursLabel: 'Previous Credit Hours',
-      prevHoursPlaceholder: 'e.g. 60',
-      targetTitle: 'Target GPA Planner',
-      targetDesc: 'Find out what semester GPA you need this term to reach your desired cumulative GPA.',
-      plannerTag: 'Planner',
-      targetGpaLabel: 'Target Cumulative GPA',
-      targetGpaPlaceholder: 'e.g. 3.50',
-      targetHoursLabel: 'This Semester Hours (auto from courses)',
-      targetHoursPlaceholder: 'Auto',
-      resultTitle: 'GPA Summary',
-      semesterGpaShort: 'Semester GPA',
-      cumulativeGpaShort: 'Cumulative GPA',
-      semesterHoursShort: 'Term Hours',
-      totalHoursShort: 'Total Hours',
-      qualityPointsShort: 'Quality Points',
-      copyBtn: 'Copy Result',
-      shareBtn: 'Share',
-      disclaimerNote: 'Note: Results are estimates for academic planning. Your official GPA is always the one issued by your university.',
-      mobileBarAria: 'Quick GPA summary',
-      mobileSemLabel: 'Semester',
-      mobileCumLabel: 'Cumulative',
-      copyShortBtn: 'Copy',
-      footerPrivacy: 'Runs 100% locally in your browser with no trackers or ads. Your data stays on your device.',
-      testsSummary: 'Calculation Verification Tests (Worked Examples)',
-      scaleModalTitle: 'Grade Scale Settings',
-      scaleModalSubtitle: 'Adjust grade point values to match your faculty or university bylaws.',
-      closeModalAria: 'Close dialog',
-      presetsLabel: 'Quick presets:',
-      presetStandard: 'Standard (A+ = 4.0, A = 4.0)',
-      presetAlt: 'Alternative (A+ = 4.0, A = 3.7)',
-      resetScaleBtn: 'Reset to Default',
-      saveScaleBtn: 'Save Scale',
-      resetModalTitle: 'Confirm Reset',
-      resetModalBody: 'This will clear all entered courses, previous GPA, and target planner values back to default. Continue?',
-      cancelBtn: 'Cancel',
-      confirmResetBtn: 'Yes, Reset',
-      coursePlaceholder: 'e.g. Course',
-      moveUpAria: 'Move course up',
-      moveDownAria: 'Move course down',
-      deleteCourseAria: 'Delete course',
-      courseCount: (n) => (n === 1 ? '1 course' : `${n} courses`),
-      errHoursPositive: 'Credit hours must be a positive number greater than 0.',
-      errHoursTooLarge: 'Credit hours look too high (max 20 credits per course).',
-      errPrevGpaRange: (max) => `Previous GPA must be between 0 and ${max.toFixed(2)}.`,
-      errPrevHoursNeg: 'Previous credit hours must be 0 or greater.',
-      errPrevPair: 'Enter your previous credit hours as well to compute cumulative GPA.',
-      errTargetGpaRange: (max) => `Target GPA must be between 0 and ${max.toFixed(2)}.`,
-      errTargetHoursPositive: 'Semester hours must be a positive number greater than 0.',
-      errScaleInvalid: 'All grade point values must be non-negative numbers (0 to 5).',
-      targetPrompt: 'Enter a target cumulative GPA above to see the semester GPA you need.',
-      targetNeedHours: 'Add at least one valid course or enter planned semester hours.',
-      targetAchievable: (req, max, letter) =>
-        `To reach your target, you need a semester GPA of at least <span class="target-highlight">${req}</span> / ${max} (around <strong>${letter}</strong>).`,
-      targetAlreadyDone: 'Great news! Your previous GPA already meets or exceeds this target.',
-      targetUnreachable: (req, max, maxCum) =>
-        `Reaching this target in one term requires <span class="target-highlight">${req}</span>, above the ${max} maximum. The highest cumulative GPA you can reach this term is <strong>${maxCum}</strong> with a ${max} term.`,
-      standingExcellent: 'Excellent',
-      standingVeryGood: 'Very Good',
-      standingGood: 'Good',
-      standingPass: 'Pass',
-      standingProbation: 'Academic Warning',
-      standingNone: 'Add courses',
-      toastCopied: 'Result summary copied to clipboard',
-      toastCopyFailed: 'Could not copy automatically. Please try again.',
-      toastShared: 'Result shared',
-      toastScaleSaved: 'Grade scale saved and recalculated',
-      toastResetDone: 'Calculator reset to defaults',
-      shareTitle: 'GPA Summary — Moadaly',
-      shareHeader: 'GPA Summary (Moadaly Calculator):',
-      shareSemGpa: 'Semester GPA',
-      shareSemHours: 'Semester Hours',
-      shareCumGpa: 'Cumulative GPA',
-      shareTotalHours: 'Total Hours',
-      shareCoursesTitle: 'Courses:',
-      shareCourseDefault: 'Course',
-      shareHoursUnit: 'cr',
-      shareDisclaimer: 'Note: Estimate only. Official GPA is issued by the university.'
-    }
-  };
-
-  /* --------------------------------------------------------------------------
-     2. Pure Calculation Functions (Testable & Deterministic)
-     -------------------------------------------------------------------------- */
-
-  /**
-   * Returns the maximum possible GPA value in a given scale.
-   */
-  function getMaxScale(scale) {
-    const vals = Object.values(scale).filter((v) => typeof v === 'number' && !Number.isNaN(v));
-    return vals.length ? Math.max(...vals) : 4.0;
-  }
-
-  /**
-   * Calculates Semester GPA from an array of courses and a grade scale map.
-   * Ignores invalid courses (hours <= 0 or missing grade).
-   */
-  function calculateSemesterGPA(courses, scale) {
-    let totalHours = 0;
-    let totalPoints = 0;
-
-    for (const course of courses) {
-      const hours = Number(course.hours);
-      const pts = scale[course.grade];
-      if (Number.isFinite(hours) && hours > 0 && hours <= 20 && Number.isFinite(pts)) {
-        totalHours += hours;
-        totalPoints += hours * pts;
-      }
-    }
-
-    const gpa = totalHours > 0 ? totalPoints / totalHours : 0;
-    return {
-      gpa,
-      totalHours,
-      totalPoints
-    };
-  }
-
-  /**
-   * Combines previous cumulative GPA/hours with current semester totals.
-   */
-  function calculateCumulativeGPA(prevGpa, prevHours, semPoints, semHours) {
-    const validPrevHours = Number.isFinite(prevHours) && prevHours > 0 ? prevHours : 0;
-    const validPrevGpa = Number.isFinite(prevGpa) && prevGpa >= 0 ? prevGpa : 0;
-    const totalHours = validPrevHours + semHours;
-
-    if (totalHours <= 0) {
-      return { gpa: null, totalHours: 0, totalPoints: 0 };
-    }
-
-    const totalPoints = validPrevGpa * validPrevHours + semPoints;
-    return {
-      gpa: totalPoints / totalHours,
-      totalHours,
-      totalPoints
-    };
-  }
-
-  /**
-   * Calculates the semester GPA required to reach targetGpa given previous stats
-   * and planned current semester hours.
-   */
-  function calculateRequiredSemesterGPA(prevGpa, prevHours, termHours, targetGpa, maxScale) {
-    if (!Number.isFinite(termHours) || termHours <= 0) {
-      return { status: 'no-hours', requiredGpa: null, maxPossibleCumulative: null };
-    }
-
-    const validPrevHours = Number.isFinite(prevHours) && prevHours > 0 ? prevHours : 0;
-    const validPrevGpa = Number.isFinite(prevGpa) && prevGpa >= 0 ? prevGpa : 0;
-    const totalHours = validPrevHours + termHours;
-
-    const requiredTotalPoints = targetGpa * totalHours;
-    const currentPrevPoints = validPrevGpa * validPrevHours;
-    const requiredSemesterPoints = requiredTotalPoints - currentPrevPoints;
-    const requiredGpa = requiredSemesterPoints / termHours;
-
-    const maxPossibleCumulative = (currentPrevPoints + termHours * maxScale) / totalHours;
-
-    if (requiredGpa <= 0) {
-      return { status: 'already-met', requiredGpa: 0, maxPossibleCumulative };
-    }
-    if (requiredGpa > maxScale + 1e-9) {
-      return { status: 'unreachable', requiredGpa, maxPossibleCumulative };
-    }
-    return { status: 'achievable', requiredGpa, maxPossibleCumulative };
-  }
-
-  /**
-   * Finds the closest letter grade in the active scale for a numeric GPA.
-   */
-  function getClosestGradeLetter(gpa, scale) {
-    let bestLetter = 'F';
-    let minDiff = Infinity;
-    for (const letter of GRADE_ORDER) {
-      const pts = scale[letter];
-      if (!Number.isFinite(pts)) continue;
-      const diff = Math.abs(pts - gpa);
-      if (diff < minDiff) {
-        minDiff = diff;
-        bestLetter = letter;
-      }
-    }
-    return bestLetter;
-  }
-
-  /* --------------------------------------------------------------------------
-     3. Application State & Persistence
-     -------------------------------------------------------------------------- */
-  function createDefaultCourses(lang) {
-    if (lang === 'en') {
-      return [
-        { id: uid(), name: 'Programming I', hours: '3', grade: 'A-' },
-        { id: uid(), name: 'Engineering Math', hours: '3', grade: 'B+' },
-        { id: uid(), name: 'General Physics', hours: '2', grade: 'A' },
-        { id: uid(), name: 'English Language', hours: '2', grade: 'B' }
-      ];
-    }
-    return [
-      { id: uid(), name: 'برمجة 1', hours: '3', grade: 'A-' },
-      { id: uid(), name: 'رياضيات', hours: '3', grade: 'B+' },
-      { id: uid(), name: 'فيزياء عامة', hours: '2', grade: 'A' },
-      { id: uid(), name: 'لغة إنجليزية', hours: '2', grade: 'B' }
-    ];
-  }
-
-  function uid() {
-    return 'c_' + Math.random().toString(36).slice(2, 9);
-  }
-
-  function getInitialTheme() {
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
-    }
-    return 'light';
-  }
-
-  let state = {
-    lang: 'ar',
-    theme: getInitialTheme(),
-    scale: { ...DEFAULT_SCALE },
-    courses: createDefaultCourses('ar'),
-    prevGpa: '',
-    prevHours: '',
-    targetGpa: '',
-    targetHoursOverride: ''
-  };
-
-  function loadState() {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        if (parsed.lang === 'ar' || parsed.lang === 'en') state.lang = parsed.lang;
-        if (parsed.theme === 'light' || parsed.theme === 'dark') state.theme = parsed.theme;
-        if (parsed.scale && typeof parsed.scale === 'object') {
-          const merged = { ...DEFAULT_SCALE };
-          for (const g of GRADE_ORDER) {
-            const val = Number(parsed.scale[g]);
-            if (Number.isFinite(val) && val >= 0 && val <= 5) merged[g] = val;
-          }
-          state.scale = merged;
-        }
-        if (Array.isArray(parsed.courses) && parsed.courses.length > 0) {
-          state.courses = parsed.courses.map((c) => ({
-            id: c.id || uid(),
-            name: typeof c.name === 'string' ? c.name : '',
-            hours: c.hours !== undefined ? String(c.hours) : '3',
-            grade: GRADE_ORDER.includes(c.grade) ? c.grade : 'B'
-          }));
-        }
-        if (typeof parsed.prevGpa === 'string') state.prevGpa = parsed.prevGpa;
-        if (typeof parsed.prevHours === 'string') state.prevHours = parsed.prevHours;
-        if (typeof parsed.targetGpa === 'string') state.targetGpa = parsed.targetGpa;
-        if (typeof parsed.targetHoursOverride === 'string') {
-          state.targetHoursOverride = parsed.targetHoursOverride;
-        }
-      }
-    } catch (_) {
-      // localStorage may be unavailable in restricted contexts; continue in memory
-    }
-  }
-
-  function saveState() {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (_) {
-      // Safely ignore storage quota or privacy mode errors
-    }
-  }
-
-  /* --------------------------------------------------------------------------
-     4. DOM References
-     -------------------------------------------------------------------------- */
-  const els = {
-    courseList: document.getElementById('course-list'),
-    courseCountPill: document.getElementById('course-count-pill'),
-    btnAddCourse: document.getElementById('btn-add-course'),
-    btnReset: document.getElementById('btn-reset'),
-    btnLangToggle: document.getElementById('btn-lang-toggle'),
-    langToggleText: document.getElementById('lang-toggle-text'),
-    btnThemeToggle: document.getElementById('btn-theme-toggle'),
-    prevGpa: document.getElementById('prev-gpa'),
-    prevHours: document.getElementById('prev-hours'),
-    prevGpaError: document.getElementById('prev-gpa-error'),
-    prevHoursError: document.getElementById('prev-hours-error'),
-    targetGpa: document.getElementById('target-gpa'),
-    targetHours: document.getElementById('target-hours'),
-    targetGpaError: document.getElementById('target-gpa-error'),
-    targetHoursError: document.getElementById('target-hours-error'),
-    targetResult: document.getElementById('target-result'),
-    standingBadge: document.getElementById('standing-badge'),
-    activeScalePill: document.getElementById('active-scale-pill'),
-    gaugeProgress: document.getElementById('gauge-progress'),
-    semesterGpaValue: document.getElementById('semester-gpa-value'),
-    semesterLetterValue: document.getElementById('semester-letter-value'),
-    cumulativeGpaValue: document.getElementById('cumulative-gpa-value'),
-    semesterHoursValue: document.getElementById('semester-hours-value'),
-    totalHoursValue: document.getElementById('total-hours-value'),
-    qualityPointsValue: document.getElementById('quality-points-value'),
-    mobileSemGpa: document.getElementById('mobile-sem-gpa'),
-    mobileCumGpa: document.getElementById('mobile-cum-gpa'),
-    btnCopyResult: document.getElementById('btn-copy-result'),
-    btnShareResult: document.getElementById('btn-share-result'),
-    btnMobileCopy: document.getElementById('btn-mobile-copy'),
-    scaleModal: document.getElementById('scale-modal'),
-    scaleGrid: document.getElementById('scale-grid'),
-    scaleError: document.getElementById('scale-error'),
-    btnOpenScale: document.getElementById('btn-open-scale'),
-    btnCloseScale: document.getElementById('btn-close-scale'),
-    btnSaveScale: document.getElementById('btn-save-scale'),
-    btnResetScale: document.getElementById('btn-reset-scale'),
-    presetStandard: document.getElementById('preset-standard'),
-    presetAlt: document.getElementById('preset-alt'),
-    resetModal: document.getElementById('reset-modal'),
-    btnCancelReset: document.getElementById('btn-cancel-reset'),
-    btnCancelResetX: document.getElementById('btn-cancel-reset-x'),
-    btnConfirmReset: document.getElementById('btn-confirm-reset'),
-    toast: document.getElementById('toast'),
-    testsOutput: document.getElementById('tests-output')
-  };
-
-  /* --------------------------------------------------------------------------
-     5. Smooth Number Count-Up Animation
-     -------------------------------------------------------------------------- */
-  const animatedNumbers = new Map();
-
-  function animateNumber(element, targetVal, decimals) {
-    if (!element) return;
-    const prev = animatedNumbers.get(element);
-    if (prev && prev.rafId) cancelAnimationFrame(prev.rafId);
-
-    const startVal = prev && Number.isFinite(prev.current) ? prev.current : 0;
-    const duration = 320;
-    const startTime = performance.now();
-
-    function step(now) {
-      const progress = Math.min((now - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const current = startVal + (targetVal - startVal) * eased;
-      element.textContent = current.toFixed(decimals);
-      animatedNumbers.set(element, { current, rafId: progress < 1 ? requestAnimationFrame(step) : null });
-    }
-
-    if (Math.abs(targetVal - startVal) < 0.001) {
-      element.textContent = targetVal.toFixed(decimals);
-      animatedNumbers.set(element, { current: targetVal, rafId: null });
-      return;
-    }
-
-    const rafId = requestAnimationFrame(step);
-    animatedNumbers.set(element, { current: startVal, rafId });
-  }
-
-  /* --------------------------------------------------------------------------
-     6. Rendering: Language, Theme, Courses & Calculations
-     -------------------------------------------------------------------------- */
-  function t(key) {
-    return I18N[state.lang][key];
-  }
-
-  function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme);
-    els.btnThemeToggle.setAttribute('aria-pressed', state.theme === 'dark' ? 'true' : 'false');
-  }
-
-  function applyLanguage() {
-    const isAr = state.lang === 'ar';
-    document.documentElement.lang = state.lang;
-    document.documentElement.dir = isAr ? 'rtl' : 'ltr';
-    document.title = t('pageTitle');
-    els.langToggleText.textContent = isAr ? 'EN' : 'عربي';
-    els.btnLangToggle.setAttribute('aria-label', isAr ? 'Switch to English' : 'التبديل إلى العربية');
-
-    document.querySelectorAll('[data-i18n]').forEach((el) => {
-      const key = el.getAttribute('data-i18n');
-      if (typeof I18N[state.lang][key] === 'string') {
-        el.textContent = I18N[state.lang][key];
-      }
+}
+function loadState(){
+  try{
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return defaultState();
+    var s = JSON.parse(raw);
+    var d = defaultState();
+    if(!s || typeof s !== "object") return d;
+    d.lang = (s.lang === "en") ? "en" : "ar";
+    d.theme = (s.theme === "dark" || s.theme === "light") ? s.theme : null;
+    if(s.scale) GRADE_ORDER.forEach(function(g){
+      var v = parseFloat(s.scale[g]); if(isFinite(v)) d.scale[g] = v;
     });
-
-    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
-      const key = el.getAttribute('data-i18n-placeholder');
-      if (typeof I18N[state.lang][key] === 'string') {
-        el.setAttribute('placeholder', I18N[state.lang][key]);
-      }
+    if(Array.isArray(s.courses) && s.courses.length){
+      d.courses = s.courses.map(function(c){
+        return { id:c.id || uid(), name:String(c.name||""), hours:(c.hours===""||c.hours==null)?"":Number(c.hours), grade: GRADE_ORDER.indexOf(c.grade)>=0 ? c.grade : "A" };
+      });
+    }
+    ["prevGpa","prevHours","targetGpa","plannedHours"].forEach(function(k){
+      if(s[k] !== undefined && s[k] !== null) d[k] = String(s[k]);
     });
+    return d;
+  }catch(e){ return defaultState(); }
+}
+var state = loadState();
+function saveState(){
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){ /* storage full/blocked — app keeps working in memory */ }
+}
+function t(key){ return (I18N[state.lang] && I18N[state.lang][key]) || I18N.ar[key] || key; }
+function fmt(key, vars){
+  var s = t(key);
+  Object.keys(vars||{}).forEach(function(k){ s = s.replace("{"+k+"}", vars[k]); });
+  return s;
+}
+function maxScale(){
+  var m = 0; GRADE_ORDER.forEach(function(g){ m = Math.max(m, Number(state.scale[g])||0); });
+  return m || 4;
+}
+function fmtNum(x, digits){ return isFinite(x) ? Number(x).toFixed(digits===undefined?2:digits) : "—"; }
 
-    document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
-      const key = el.getAttribute('data-i18n-aria');
-      if (typeof I18N[state.lang][key] === 'string') {
-        el.setAttribute('aria-label', I18N[state.lang][key]);
-      }
+/* ---------- 3) Pure calculations ---------- */
+/* Semester totals: Σ(hours × grade points) and Σ(hours). Invalid rows are skipped here and flagged by validation. */
+function semesterTotals(courses, scale){
+  var hours = 0, points = 0, count = 0;
+  courses.forEach(function(c){
+    var h = parseFloat(c.hours);
+    if(isFinite(h) && h > 0){
+      hours += h; points += h * (Number(scale[c.grade])||0); count++;
+    }
+  });
+  return { hours:hours, points:points, count:count, gpa: hours>0 ? points/hours : NaN };
+}
+function cumulativeGPA(prevGpa, prevHours, semPoints, semHours){
+  var totalH = prevHours + semHours;
+  if(totalH <= 0) return NaN;
+  return (prevGpa*prevHours + semPoints) / totalH;
+}
+/* Needed semester GPA = (target × (prevH + plannedH) − prevGPA × prevH) / plannedH */
+function neededSemesterGPA(prevGpa, prevHours, target, plannedHours){
+  if(!(plannedHours > 0)) return NaN;
+  return (target*(prevHours+plannedHours) - prevGpa*prevHours) / plannedHours;
+}
+
+/* ---------- DOM helpers ---------- */
+function $(id){ return document.getElementById(id); }
+var courseListEl, toastTimer = null;
+function showToast(msg){
+  var el = $("toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2600);
+}
+
+/* ---------- 4) Rendering: course rows ---------- */
+var ICONS = {
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>',
+  down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6"/></svg>'
+};
+function gradeOptions(selected){
+  return GRADE_ORDER.map(function(g){
+    return '<option value="'+g+'"'+(g===selected?" selected":"")+'>'+g+" · "+fmtNum(Number(state.scale[g]),2)+"</option>";
+  }).join("");
+}
+function renderCourses(){
+  courseListEl.innerHTML = "";
+  state.courses.forEach(function(course, idx){
+    var row = document.createElement("div");
+    row.className = "course-row"; row.dataset.id = course.id;
+    row.innerHTML =
+      '<div class="f-name">' +
+        '<input type="text" id="name-'+course.id+'" class="c-name" value="" placeholder="'+t("courseNamePh")+'" autocomplete="off" aria-label="'+t("colName")+'" /></div>' +
+      '<div class="f-hours">' +
+        '<input type="number" id="hours-'+course.id+'" class="c-hours" min="0" step="0.5" inputmode="decimal" value="'+(course.hours===""?"":course.hours)+'" aria-label="'+t("colHours")+'" aria-describedby="err-'+course.id+'" />' +
+        '<p class="err-msg" id="err-'+course.id+'" role="alert"></p></div>' +
+      '<div class="f-grade">' +
+        '<select id="grade-'+course.id+'" class="c-grade" aria-label="'+t("colGrade")+'">'+gradeOptions(course.grade)+'</select></div>' +
+      '<div class="row-pts"><b class="c-pts">0.0</b><small>'+t("pointsWord")+'</small></div>' +
+      '<div class="row-actions">' +
+        '<button type="button" class="icon-btn act-up" aria-label="'+t("up")+'" '+(idx===0?"disabled":"")+'>'+ICONS.up+'</button>' +
+        '<button type="button" class="icon-btn act-down" aria-label="'+t("down")+'" '+(idx===state.courses.length-1?"disabled":"")+'>'+ICONS.down+'</button>' +
+        '<button type="button" class="icon-btn danger act-del" aria-label="'+t("del")+'">'+ICONS.del+'</button>' +
+      '</div>';
+    row.querySelector(".c-name").value = course.name || "";
+    courseListEl.appendChild(row);
+  });
+  updateRowPoints();
+}
+function updateRowPoints(){
+  state.courses.forEach(function(course){
+    var row = courseListEl.querySelector('[data-id="'+course.id+'"]');
+    if(!row) return;
+    var h = parseFloat(course.hours);
+    var pts = (isFinite(h) && h>0) ? h * (Number(state.scale[course.grade])||0) : 0;
+    row.querySelector(".c-pts").textContent = fmtNum(pts,1);
+  });
+}
+/* Row events (delegated) */
+function bindCourseEvents(){
+  courseListEl.addEventListener("input", function(e){
+    var row = e.target.closest(".course-row"); if(!row) return;
+    var course = state.courses.find(function(c){ return c.id === row.dataset.id; });
+    if(!course) return;
+    if(e.target.classList.contains("c-name")) course.name = e.target.value;
+    if(e.target.classList.contains("c-hours")) course.hours = e.target.value === "" ? "" : e.target.value;
+    if(e.target.classList.contains("c-grade")) course.grade = e.target.value;
+    saveState(); updateRowPoints(); recalc();
+  });
+  courseListEl.addEventListener("change", function(e){
+    if(e.target.classList.contains("c-grade")){
+      var row = e.target.closest(".course-row");
+      var course = state.courses.find(function(c){ return c.id === row.dataset.id; });
+      if(course){ course.grade = e.target.value; saveState(); updateRowPoints(); recalc(); }
+    }
+  });
+  courseListEl.addEventListener("click", function(e){
+    var btn = e.target.closest("button"); if(!btn) return;
+    var row = btn.closest(".course-row");
+    var idx = state.courses.findIndex(function(c){ return c.id === row.dataset.id; });
+    if(idx < 0) return;
+    if(btn.classList.contains("act-del")){
+      state.courses.splice(idx,1);
+      if(!state.courses.length) state.courses.push({id:uid(), name:"", hours:"", grade:"A"});
+    } else if(btn.classList.contains("act-up") && idx > 0){
+      var tmp = state.courses[idx-1]; state.courses[idx-1] = state.courses[idx]; state.courses[idx] = tmp;
+    } else if(btn.classList.contains("act-down") && idx < state.courses.length-1){
+      var tmp2 = state.courses[idx+1]; state.courses[idx+1] = state.courses[idx]; state.courses[idx] = tmp2;
+    } else { return; }
+    saveState(); renderCourses(); recalc();
+  });
+}
+
+/* ---------- Settings: editable scale ---------- */
+function renderScale(){
+  var grid = $("scaleGrid"); grid.innerHTML = "";
+  GRADE_ORDER.forEach(function(g){
+    var item = document.createElement("div");
+    item.className = "scale-item";
+    item.innerHTML = '<label for="scale-'+g+'">'+g+'</label>' +
+      '<input type="number" id="scale-'+g+'" data-grade="'+g+'" min="0" max="5" step="0.1" inputmode="decimal" value="'+state.scale[g]+'" />';
+    grid.appendChild(item);
+  });
+}
+function bindScaleEvents(){
+  $("scaleGrid").addEventListener("input", function(e){
+    var g = e.target.dataset && e.target.dataset.grade; if(!g) return;
+    var v = parseFloat(e.target.value);
+    var err = !(isFinite(v) && v >= 0 && v <= 5);
+    e.target.classList.toggle("invalid", err);
+    if(!err){
+      state.scale[g] = v; saveState();
+      /* refresh grade dropdown labels without losing row focus elsewhere */
+      state.courses.forEach(function(c){
+        var sel = $("grade-"+c.id); if(sel) sel.innerHTML = gradeOptions(c.grade);
+      });
+      updateRowPoints(); recalc();
+    }
+  });
+  $("resetScaleBtn").addEventListener("click", function(){
+    state.scale = Object.assign({}, DEFAULT_SCALE);
+    saveState(); renderScale();
+    state.courses.forEach(function(c){
+      var sel = $("grade-"+c.id); if(sel) sel.innerHTML = gradeOptions(c.grade);
     });
-
-    renderCourses();
-    recalculateAll();
-    renderVerificationTests();
+    updateRowPoints(); recalc(); showToast(t("toastScaleReset"));
+  });
+}
+/* ---------- 5) Live recalculation + count-up ---------- */
+var displayedGpa = 0, countUpRaf = null;
+function countUpTo(target){
+  var el = $("semGpaValue");
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduce || !isFinite(target)){ el.textContent = fmtNum(target); displayedGpa = isFinite(target)?target:0; return; }
+  cancelAnimationFrame(countUpRaf);
+  var from = displayedGpa, start = null, dur = 450;
+  function step(ts){
+    if(!start) start = ts;
+    var p = Math.min(1, (ts-start)/dur);
+    var eased = 1 - Math.pow(1-p, 3);
+    var val = from + (target-from)*eased;
+    el.textContent = fmtNum(val);
+    if(p < 1) countUpRaf = requestAnimationFrame(step); else displayedGpa = target;
   }
+  countUpRaf = requestAnimationFrame(step);
+}
+function honorsFor(gpa){
+  if(!isFinite(gpa)) return "";
+  if(gpa >= 3.7) return t("honorsExcellent");
+  if(gpa >= 3.0) return t("honorsVeryGood");
+  if(gpa >= 2.5) return t("honorsGood");
+  if(gpa >= 2.0) return t("honorsPass");
+  return t("honorsWeak");
+}
 
-  function validateCourseHours(raw) {
-    if (raw === '' || raw === null || raw === undefined) {
-      return t('errHoursPositive');
-    }
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num <= 0) {
-      return t('errHoursPositive');
-    }
-    if (num > 20) {
-      return t('errHoursTooLarge');
-    }
-    return '';
-  }
+/* ---------- 6) Validation ---------- */
+function setFieldError(inputId, errId, msg){
+  var input = $(inputId), err = $(errId);
+  if(input) input.classList.toggle("invalid", !!msg);
+  if(err){ err.textContent = msg || ""; err.classList.toggle("show", !!msg); }
+}
+function validate(){
+  var ok = true, max = maxScale();
+  /* course hours */
+  var anyCourseErr = false;
+  state.courses.forEach(function(c){
+    var h = parseFloat(c.hours);
+    var bad = !(c.hours !== "" && isFinite(h) && h > 0);
+    var input = $("hours-"+c.id), err = $("err-"+c.id);
+    if(input) input.classList.toggle("invalid", bad);
+    if(err){ err.textContent = bad ? t("errHours") : ""; err.classList.toggle("show", bad); }
+    if(bad) anyCourseErr = true;
+  });
+  var ce = $("coursesError");
+  ce.textContent = anyCourseErr ? t("errCourses") : "";
+  ce.classList.toggle("show", anyCourseErr);
+  if(anyCourseErr) ok = false;
 
-  let draggedCourseId = null;
+  /* previous GPA / hours: optional, but must be valid if filled */
+  var pg = state.prevGpa === "" ? NaN : parseFloat(state.prevGpa);
+  var pgBad = state.prevGpa !== "" && !(isFinite(pg) && pg >= 0 && pg <= max);
+  setFieldError("prevGpa","prevGpaError", pgBad ? fmt("errPrevGpa",{max:fmtNum(max)}) : "");
+  var ph = state.prevHours === "" ? NaN : parseFloat(state.prevHours);
+  var phBad = state.prevHours !== "" && !(isFinite(ph) && ph >= 0);
+  setFieldError("prevHours","prevHoursError", phBad ? t("errPrevHours") : "");
+  if(pgBad || phBad) ok = false;
 
-  function renderCourses() {
-    const frag = document.createDocumentFragment();
-    const total = state.courses.length;
+  var tg = state.targetGpa === "" ? NaN : parseFloat(state.targetGpa);
+  var tgBad = state.targetGpa !== "" && !(isFinite(tg) && tg >= 0 && tg <= max);
+  setFieldError("targetGpa","targetGpaError", tgBad ? fmt("errTargetGpa",{max:fmtNum(max)}) : "");
+  var pl = state.plannedHours === "" ? NaN : parseFloat(state.plannedHours);
+  var plBad = state.plannedHours !== "" && !(isFinite(pl) && pl > 0);
+  setFieldError("plannedHours","plannedHoursError", plBad ? t("errPlanned") : "");
+  if(tgBad || plBad) ok = false;
+  return ok;
+}
 
-    state.courses.forEach((course, index) => {
-      const row = document.createElement('div');
-      row.className = 'course-row';
-      row.setAttribute('role', 'listitem');
-      row.dataset.id = course.id;
-      row.draggable = true;
+/* ---------- Recalc everything ---------- */
+var lastSummary = { semGpa:NaN, cumGpa:NaN, needed:NaN };
+function recalc(){
+  validate();
+  var totals = semesterTotals(state.courses, state.scale);
+  var max = maxScale();
 
-      const hoursErr = validateCourseHours(course.hours);
-      if (hoursErr) row.classList.add('is-invalid');
+  countUpTo(totals.gpa);
+  $("maxScaleLabel").textContent = fmtNum(max);
+  var honors = $("honorsLabel");
+  if(isFinite(totals.gpa)){ honors.textContent = honorsFor(totals.gpa); honors.style.display = ""; }
+  else honors.style.display = "none";
 
-      const gradeOptions = GRADE_ORDER.map((letter) => {
-        const pts = state.scale[letter];
-        const selected = course.grade === letter ? 'selected' : '';
-        return `<option value="${letter}" ${selected}>${letter} (${pts.toFixed(2)})</option>`;
-      }).join('');
+  /* progress ring: circumference 326.7 */
+  var frac = isFinite(totals.gpa) ? Math.max(0, Math.min(1, totals.gpa / max)) : 0;
+  $("ringBar").style.strokeDashoffset = String(326.7 * (1 - frac));
 
-      row.innerHTML = `
-        <div class="course-row-top">
-          <div class="reorder-group">
-            <button type="button" class="row-icon-btn move-up-btn" ${index === 0 ? 'disabled' : ''} aria-label="${t('moveUpAria')}">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
-            </button>
-            <button type="button" class="row-icon-btn move-down-btn" ${index === total - 1 ? 'disabled' : ''} aria-label="${t('moveDownAria')}">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-          </div>
-          <button type="button" class="row-icon-btn delete-btn" aria-label="${t('deleteCourseAria')}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="3 6 5 6 21 6"/>
-              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-              <path d="M10 11v6"/><path d="M14 11v6"/>
-            </svg>
-          </button>
-        </div>
+  $("statHours").textContent = fmtNum(totals.hours, totals.hours % 1 ? 1 : 0);
+  $("statPoints").textContent = fmtNum(totals.points, 1);
+  $("statCourses").textContent = String(totals.count);
+  $("barSem").textContent = fmtNum(totals.gpa);
 
-        <div class="course-name-wrap">
-          <label class="mobile-field-label" for="name-${course.id}">${t('colCourseName')}</label>
-          <input
-            type="text"
-            id="name-${course.id}"
-            class="input course-name-input"
-            value="${escapeHtml(course.name)}"
-            placeholder="${t('coursePlaceholder')} ${index + 1}"
-            maxlength="60"
-          />
-        </div>
+  /* cumulative */
+  var pg = parseFloat(state.prevGpa), ph = parseFloat(state.prevHours);
+  var hasPrev = isFinite(pg) && isFinite(ph) && ph >= 0 && pg >= 0 && pg <= max;
+  var cum = hasPrev ? cumulativeGPA(pg, ph, totals.points, totals.hours) : (totals.hours > 0 && !state.prevGpa && !state.prevHours ? totals.gpa : NaN);
+  if(!hasPrev && !state.prevGpa && !state.prevHours) cum = totals.gpa; /* no previous data: cumulative = semester */
+  $("cumResult").textContent = fmtNum(cum);
+  $("statCum").textContent = fmtNum(cum);
+  $("barCum").textContent = fmtNum(cum);
+  $("cumHoursNote").textContent = isFinite(cum) ? fmt("totalHoursAfter",{h: fmtNum((hasPrev?ph:0)+totals.hours,0)}) : "";
 
-        <div class="course-hours-wrap">
-          <label class="mobile-field-label" for="hours-${course.id}">${t('colHours')}</label>
-          <input
-            type="number"
-            id="hours-${course.id}"
-            class="input course-hours-input"
-            inputmode="decimal"
-            step="0.5"
-            min="0.5"
-            max="20"
-            value="${escapeHtml(course.hours)}"
-            aria-invalid="${hoursErr ? 'true' : 'false'}"
-            aria-describedby="err-${course.id}"
-          />
-        </div>
-
-        <div class="course-grade-wrap">
-          <label class="mobile-field-label" for="grade-${course.id}">${t('colGrade')}</label>
-          <select id="grade-${course.id}" class="select course-grade-select" aria-label="${t('colGrade')}">
-            ${gradeOptions}
-          </select>
-        </div>
-
-        <p id="err-${course.id}" class="course-row-error" role="alert">${hoursErr}</p>
-      `;
-
-      // Drag-and-drop handlers for desktop reordering
-      row.addEventListener('dragstart', (e) => {
-        draggedCourseId = course.id;
-        row.classList.add('is-dragging');
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', course.id);
-        }
-      });
-
-      row.addEventListener('dragend', () => {
-        draggedCourseId = null;
-        row.classList.remove('is-dragging');
-        els.courseList.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-      });
-
-      row.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        if (draggedCourseId && draggedCourseId !== course.id) {
-          row.classList.add('drag-over');
-        }
-      });
-
-      row.addEventListener('dragleave', () => {
-        row.classList.remove('drag-over');
-      });
-
-      row.addEventListener('drop', (e) => {
-        e.preventDefault();
-        row.classList.remove('drag-over');
-        if (!draggedCourseId || draggedCourseId === course.id) return;
-        const fromIdx = state.courses.findIndex((c) => c.id === draggedCourseId);
-        const toIdx = state.courses.findIndex((c) => c.id === course.id);
-        if (fromIdx > -1 && toIdx > -1) {
-          const [moved] = state.courses.splice(fromIdx, 1);
-          state.courses.splice(toIdx, 0, moved);
-          saveState();
-          renderCourses();
-          recalculateAll();
-        }
-      });
-
-      frag.appendChild(row);
-    });
-
-    els.courseList.innerHTML = '';
-    els.courseList.appendChild(frag);
-    els.courseCountPill.textContent = I18N[state.lang].courseCount(total);
-  }
-
-  function getStandingLabel(gpa, maxScale, hasHours) {
-    if (!hasHours) return t('standingNone');
-    const ratio = maxScale > 0 ? gpa / maxScale : 0;
-    if (ratio >= 0.85) return t('standingExcellent');
-    if (ratio >= 0.75) return t('standingVeryGood');
-    if (ratio >= 0.625) return t('standingGood');
-    if (ratio >= 0.5) return t('standingPass');
-    return t('standingProbation');
-  }
-
-  function formatHours(num) {
-    return Number.isInteger(num) ? String(num) : num.toFixed(1);
-  }
-
-  function recalculateAll() {
-    const maxScale = getMaxScale(state.scale);
-    els.activeScalePill.textContent = maxScale.toFixed(2);
-    els.prevGpa.setAttribute('max', maxScale.toFixed(2));
-    els.targetGpa.setAttribute('max', maxScale.toFixed(2));
-
-    // 1. Semester GPA
-    const sem = calculateSemesterGPA(state.courses, state.scale);
-    const hasSemHours = sem.totalHours > 0;
-
-    animateNumber(els.semesterGpaValue, hasSemHours ? sem.gpa : 0, 2);
-    els.semesterLetterValue.textContent = hasSemHours ? getClosestGradeLetter(sem.gpa, state.scale) : '—';
-    els.semesterHoursValue.textContent = formatHours(sem.totalHours);
-    els.qualityPointsValue.textContent = sem.totalPoints.toFixed(2);
-    els.mobileSemGpa.textContent = (hasSemHours ? sem.gpa : 0).toFixed(2);
-
-    // Update circular gauge
-    const circumference = 2 * Math.PI * 58; // ~364.42
-    const pct = hasSemHours && maxScale > 0 ? Math.min(Math.max(sem.gpa / maxScale, 0), 1) : 0;
-    els.gaugeProgress.style.strokeDasharray = circumference.toFixed(2);
-    els.gaugeProgress.style.strokeDashoffset = (circumference * (1 - pct)).toFixed(2);
-    els.gaugeProgress.style.stroke = pct >= 0.85 ? '#F5B942' : pct >= 0.5 ? '#2DD4BF' : '#F87171';
-
-    // 2. Validate & Calculate Cumulative GPA
-    let prevGpaVal = null;
-    let prevHoursVal = null;
-    let prevValid = true;
-
-    els.prevGpaError.textContent = '';
-    els.prevHoursError.textContent = '';
-    els.prevGpa.setAttribute('aria-invalid', 'false');
-    els.prevHours.setAttribute('aria-invalid', 'false');
-
-    const hasPrevGpaStr = state.prevGpa.trim() !== '';
-    const hasPrevHoursStr = state.prevHours.trim() !== '';
-
-    if (hasPrevGpaStr) {
-      const n = Number(state.prevGpa);
-      if (!Number.isFinite(n) || n < 0 || n > maxScale) {
-        els.prevGpaError.textContent = I18N[state.lang].errPrevGpaRange(maxScale);
-        els.prevGpa.setAttribute('aria-invalid', 'true');
-        prevValid = false;
-      } else {
-        prevGpaVal = n;
-      }
-    }
-
-    if (hasPrevHoursStr) {
-      const n = Number(state.prevHours);
-      if (!Number.isFinite(n) || n < 0) {
-        els.prevHoursError.textContent = t('errPrevHoursNeg');
-        els.prevHours.setAttribute('aria-invalid', 'true');
-        prevValid = false;
-      } else {
-        prevHoursVal = n;
-      }
-    }
-
-    if (prevValid && hasPrevGpaStr && !hasPrevHoursStr) {
-      els.prevHoursError.textContent = t('errPrevPair');
-      prevValid = false;
-    }
-
-    let cum = { gpa: null, totalHours: sem.totalHours };
-    if (prevValid && prevGpaVal !== null && prevHoursVal !== null && prevHoursVal > 0) {
-      cum = calculateCumulativeGPA(prevGpaVal, prevHoursVal, sem.totalPoints, sem.totalHours);
-      els.cumulativeGpaValue.textContent = cum.gpa !== null ? cum.gpa.toFixed(2) : '—';
-      els.mobileCumGpa.textContent = cum.gpa !== null ? cum.gpa.toFixed(2) : '—';
-      els.totalHoursValue.textContent = formatHours(cum.totalHours);
-      els.standingBadge.textContent = getStandingLabel(cum.gpa, maxScale, cum.totalHours > 0);
+  /* ---------- 7) Target planner ---------- */
+  var verdict = $("targetVerdict");
+  var tg = parseFloat(state.targetGpa);
+  var pl = parseFloat(state.plannedHours);
+  if(!(isFinite(pl) && pl > 0)) pl = totals.hours; /* empty plan = this semester's hours */
+  var needed = NaN;
+  if(isFinite(tg) && hasPrev && isFinite(pl) && pl > 0 && tg <= max){
+    needed = neededSemesterGPA(pg, ph, tg, pl);
+    verdict.className = "verdict show";
+    if(needed <= 0){
+      verdict.classList.add("ok");
+      verdict.innerHTML = t("verdictDone");
+    } else if(needed > max){
+      verdict.classList.add("bad");
+      verdict.innerHTML = fmt("verdictImpossible",{g:fmtNum(needed), max:fmtNum(max)});
     } else {
-      els.cumulativeGpaValue.textContent = hasSemHours ? sem.gpa.toFixed(2) : '—';
-      els.mobileCumGpa.textContent = hasSemHours ? sem.gpa.toFixed(2) : '—';
-      els.totalHoursValue.textContent = formatHours(sem.totalHours);
-      els.standingBadge.textContent = getStandingLabel(sem.gpa, maxScale, hasSemHours);
+      verdict.classList.add(needed > max - 0.3 ? "warn" : "ok");
+      verdict.innerHTML = t("needLabel") + " <b>" + fmtNum(needed) + "</b><br>" +
+        fmt("verdictOk",{g:fmtNum(needed), h:fmtNum(pl,0)});
     }
-
-    // 3. Target GPA Planner
-    renderTargetPlanner(prevValid ? prevGpaVal : 0, prevValid ? prevHoursVal : 0, sem.totalHours, maxScale);
-  }
-
-  function renderTargetPlanner(prevGpa, prevHours, currentSemHours, maxScale) {
-    els.targetGpaError.textContent = '';
-    els.targetHoursError.textContent = '';
-    els.targetGpa.setAttribute('aria-invalid', 'false');
-    els.targetHours.setAttribute('aria-invalid', 'false');
-
-    // Sync placeholder to show automatic semester hours
-    els.targetHours.setAttribute(
-      'placeholder',
-      currentSemHours > 0
-        ? `${t('targetHoursPlaceholder')} (${formatHours(currentSemHours)})`
-        : t('targetHoursPlaceholder')
-    );
-
-    const targetStr = state.targetGpa.trim();
-    const overrideStr = state.targetHoursOverride.trim();
-
-    let termHours = currentSemHours;
-    if (overrideStr !== '') {
-      const n = Number(overrideStr);
-      if (!Number.isFinite(n) || n <= 0) {
-        els.targetHoursError.textContent = t('errTargetHoursPositive');
-        els.targetHours.setAttribute('aria-invalid', 'true');
-        els.targetResult.className = 'target-result';
-        els.targetResult.textContent = t('targetNeedHours');
-        return;
-      }
-      termHours = n;
-    }
-
-    if (targetStr === '') {
-      els.targetResult.className = 'target-result';
-      els.targetResult.textContent = t('targetPrompt');
-      return;
-    }
-
-    const targetVal = Number(targetStr);
-    if (!Number.isFinite(targetVal) || targetVal < 0 || targetVal > maxScale) {
-      els.targetGpaError.textContent = I18N[state.lang].errTargetGpaRange(maxScale);
-      els.targetGpa.setAttribute('aria-invalid', 'true');
-      els.targetResult.className = 'target-result';
-      els.targetResult.textContent = t('targetPrompt');
-      return;
-    }
-
-    const plan = calculateRequiredSemesterGPA(prevGpa || 0, prevHours || 0, termHours, targetVal, maxScale);
-
-    if (plan.status === 'no-hours') {
-      els.targetResult.className = 'target-result';
-      els.targetResult.textContent = t('targetNeedHours');
-      return;
-    }
-
-    if (plan.status === 'already-met') {
-      els.targetResult.className = 'target-result is-done';
-      els.targetResult.textContent = t('targetAlreadyDone');
-      return;
-    }
-
-    if (plan.status === 'unreachable') {
-      els.targetResult.className = 'target-result is-unreachable';
-      els.targetResult.innerHTML = I18N[state.lang].targetUnreachable(
-        plan.requiredGpa.toFixed(2),
-        maxScale.toFixed(2),
-        plan.maxPossibleCumulative.toFixed(2)
-      );
-      return;
-    }
-
-    const closest = getClosestGradeLetter(plan.requiredGpa, state.scale);
-    const barPct = Math.min(Math.max((plan.requiredGpa / maxScale) * 100, 4), 100);
-    els.targetResult.className = 'target-result is-achievable';
-    els.targetResult.innerHTML = `
-      <div>${I18N[state.lang].targetAchievable(plan.requiredGpa.toFixed(2), maxScale.toFixed(2), closest)}</div>
-      <div class="target-bar-track" aria-hidden="true">
-        <div class="target-bar-fill" style="width: ${barPct.toFixed(1)}%"></div>
-      </div>
-    `;
-  }
-
-  /* --------------------------------------------------------------------------
-     7. Copy & Share Summary
-     -------------------------------------------------------------------------- */
-  function buildSummaryText() {
-    const maxScale = getMaxScale(state.scale);
-    const sem = calculateSemesterGPA(state.courses, state.scale);
-    const lines = [
-      t('shareHeader'),
-      `${t('shareSemGpa')}: ${sem.gpa.toFixed(2)} / ${maxScale.toFixed(2)} (${formatHours(sem.totalHours)} ${t('shareHoursUnit')})`
-    ];
-
-    const pGpa = Number(state.prevGpa);
-    const pHrs = Number(state.prevHours);
-    if (state.prevGpa.trim() !== '' && state.prevHours.trim() !== '' && Number.isFinite(pGpa) && Number.isFinite(pHrs) && pHrs > 0) {
-      const cum = calculateCumulativeGPA(pGpa, pHrs, sem.totalPoints, sem.totalHours);
-      lines.push(`${t('shareCumGpa')}: ${cum.gpa.toFixed(2)} / ${maxScale.toFixed(2)} (${formatHours(cum.totalHours)} ${t('shareHoursUnit')})`);
-    }
-
-    if (state.courses.length > 0) {
-      lines.push('', t('shareCoursesTitle'));
-      state.courses.forEach((c, i) => {
-        const name = c.name.trim() || `${t('shareCourseDefault')} ${i + 1}`;
-        lines.push(`- ${name}: ${c.hours || 0} ${t('shareHoursUnit')} | ${c.grade}`);
-      });
-    }
-
-    lines.push('', t('shareDisclaimer'));
-    return lines.join('\n');
-  }
-
-  function copyToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-    }
-    return Promise.resolve(fallbackCopy(text));
-  }
-
-  function fallbackCopy(text) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch (_) {
-      ok = false;
-    }
-    document.body.removeChild(ta);
-    if (!ok) throw new Error('Copy failed');
-  }
-
-  let toastTimer = null;
-  function showToast(message) {
-    els.toast.textContent = message;
-    els.toast.hidden = false;
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      els.toast.hidden = true;
-    }, 2800);
-  }
-
-  function handleCopy() {
-    const text = buildSummaryText();
-    copyToClipboard(text)
-      .then(() => showToast(t('toastCopied')))
-      .catch(() => showToast(t('toastCopyFailed')));
-  }
-
-  function handleShare() {
-    const text = buildSummaryText();
-    if (navigator.share) {
-      navigator
-        .share({ title: t('shareTitle'), text })
-        .then(() => showToast(t('toastShared')))
-        .catch(() => {
-          // User cancelled share sheet; do nothing
-        });
-    } else {
-      handleCopy();
-    }
-  }
-
-  /* --------------------------------------------------------------------------
-     8. Modals: Grade Scale Settings & Reset Confirmation
-     -------------------------------------------------------------------------- */
-  function openScaleModal() {
-    els.scaleError.textContent = '';
-    renderScaleEditor(state.scale);
-    els.scaleModal.hidden = false;
-    const firstInput = els.scaleGrid.querySelector('input');
-    if (firstInput) firstInput.focus();
-  }
-
-  function closeScaleModal() {
-    els.scaleModal.hidden = true;
-    els.btnOpenScale.focus();
-  }
-
-  function renderScaleEditor(scaleObj) {
-    els.scaleGrid.innerHTML = GRADE_ORDER.map((letter) => `
-      <label class="scale-item">
-        <span class="scale-letter">${letter}</span>
-        <input
-          type="number"
-          class="scale-input"
-          data-grade="${letter}"
-          step="0.1"
-          min="0"
-          max="5"
-          value="${Number(scaleObj[letter]).toFixed(2)}"
-          aria-label="${letter}"
-        />
-      </label>
-    `).join('');
-  }
-
-  function saveScaleFromModal() {
-    const inputs = els.scaleGrid.querySelectorAll('.scale-input');
-    const nextScale = {};
-    for (const input of inputs) {
-      const grade = input.dataset.grade;
-      const val = Number(input.value);
-      if (!Number.isFinite(val) || val < 0 || val > 5) {
-        els.scaleError.textContent = t('errScaleInvalid');
-        input.focus();
-        return;
-      }
-      nextScale[grade] = Math.round(val * 100) / 100;
-    }
-
-    state.scale = nextScale;
-    saveState();
-    renderCourses();
-    recalculateAll();
-    closeScaleModal();
-    showToast(t('toastScaleSaved'));
-  }
-
-  function openResetModal() {
-    els.resetModal.hidden = false;
-    els.btnCancelReset.focus();
-  }
-
-  function closeResetModal() {
-    els.resetModal.hidden = true;
-    els.btnReset.focus();
-  }
-
-  function confirmReset() {
-    state.courses = createDefaultCourses(state.lang);
-    state.prevGpa = '';
-    state.prevHours = '';
-    state.targetGpa = '';
-    state.targetHoursOverride = '';
-    els.prevGpa.value = '';
-    els.prevHours.value = '';
-    els.targetGpa.value = '';
-    els.targetHours.value = '';
-    saveState();
-    renderCourses();
-    recalculateAll();
-    closeResetModal();
-    showToast(t('toastResetDone'));
-  }
-
-  /* --------------------------------------------------------------------------
-     9. Automated Verification Tests (4 Worked Examples)
-     -------------------------------------------------------------------------- */
-  function runWorkedExampleTests() {
-    const ex1 = calculateSemesterGPA(
-      [
-        { hours: 3, grade: 'A' },
-        { hours: 3, grade: 'B+' },
-        { hours: 4, grade: 'A-' },
-        { hours: 2, grade: 'C+' }
-      ],
-      DEFAULT_SCALE
-    );
-    const ex2 = calculateCumulativeGPA(3.2, 60, 54.0, 15);
-    const ex3 = calculateRequiredSemesterGPA(2.8, 45, 15, 3.0, 4.0);
-    const ex4 = calculateRequiredSemesterGPA(2.0, 90, 15, 3.0, 4.0);
-
-    return [
-      {
-        nameAr: 'مثال 1 — المعدل الفصلي (3 A + 3 B+ + 4 A- + 2 C+)',
-        nameEn: 'Example 1 — Semester GPA (3 A, 3 B+, 4 A-, 2 C+)',
-        expected: '3.44',
-        actual: ex1.gpa.toFixed(2),
-        pass: Math.abs(ex1.gpa - 41.3 / 12) < 1e-6 && ex1.totalHours === 12
-      },
-      {
-        nameAr: 'مثال 2 — المعدل التراكمي (سابق 3.20 × 60س + فصل 3.60 × 15س)',
-        nameEn: 'Example 2 — Cumulative GPA (Prev 3.20 × 60cr + Term 3.60 × 15cr)',
-        expected: '3.28',
-        actual: ex2.gpa.toFixed(2),
-        pass: Math.abs(ex2.gpa - 3.28) < 1e-6 && ex2.totalHours === 75
-      },
-      {
-        nameAr: 'مثال 3 — المعدل المستهدف (سابق 2.80 × 45س، هدف 3.00 في 15س)',
-        nameEn: 'Example 3 — Target GPA (Prev 2.80 × 45cr, Target 3.00 in 15cr)',
-        expected: '3.60',
-        actual: ex3.requiredGpa.toFixed(2),
-        pass: ex3.status === 'achievable' && Math.abs(ex3.requiredGpa - 3.6) < 1e-6
-      },
-      {
-        nameAr: 'مثال 4 — هدف غير ممكن في فصل واحد (سابق 2.00 × 90س، هدف 3.00)',
-        nameEn: 'Example 4 — Unreachable Target (Prev 2.00 × 90cr, Target 3.00)',
-        expected: 'Max 2.29',
-        actual: `Max ${ex4.maxPossibleCumulative.toFixed(2)}`,
-        pass: ex4.status === 'unreachable' && Math.abs(ex4.maxPossibleCumulative - 240 / 105) < 1e-6
-      }
-    ];
-  }
-
-  function renderVerificationTests() {
-    const results = runWorkedExampleTests();
-    const isAr = state.lang === 'ar';
-    els.testsOutput.innerHTML = results
-      .map((r) => `
-        <div class="test-item">
-          <span>${isAr ? r.nameAr : r.nameEn} — <strong>${r.actual}</strong></span>
-          <span class="test-badge ${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</span>
-        </div>
-      `)
-      .join('');
-  }
-
-  /* --------------------------------------------------------------------------
-     10. Helpers, Scroll Reveal & Event Binding
-     -------------------------------------------------------------------------- */
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function initScrollReveal() {
-    const items = document.querySelectorAll('.reveal');
-    if (!('IntersectionObserver' in window)) {
-      items.forEach((el) => el.classList.add('is-visible'));
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08 }
-    );
-    items.forEach((el) => observer.observe(el));
-  }
-
-  function bindEvents() {
-    // Event delegation for course list inputs & buttons
-    els.courseList.addEventListener('input', (e) => {
-      const row = e.target.closest('.course-row');
-      if (!row) return;
-      const course = state.courses.find((c) => c.id === row.dataset.id);
-      if (!course) return;
-
-      if (e.target.classList.contains('course-name-input')) {
-        course.name = e.target.value;
-      } else if (e.target.classList.contains('course-hours-input')) {
-        course.hours = e.target.value;
-        const err = validateCourseHours(course.hours);
-        row.classList.toggle('is-invalid', Boolean(err));
-        e.target.setAttribute('aria-invalid', err ? 'true' : 'false');
-        const errEl = row.querySelector('.course-row-error');
-        if (errEl) errEl.textContent = err;
-      }
-      saveState();
-      recalculateAll();
-    });
-
-    els.courseList.addEventListener('change', (e) => {
-      const row = e.target.closest('.course-row');
-      if (!row) return;
-      const course = state.courses.find((c) => c.id === row.dataset.id);
-      if (!course) return;
-
-      if (e.target.classList.contains('course-grade-select')) {
-        course.grade = e.target.value;
-        saveState();
-        recalculateAll();
-      }
-    });
-
-    els.courseList.addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      const row = e.target.closest('.course-row');
-      if (!btn || !row) return;
-      const idx = state.courses.findIndex((c) => c.id === row.dataset.id);
-      if (idx === -1) return;
-
-      if (btn.classList.contains('delete-btn')) {
-        state.courses.splice(idx, 1);
-        saveState();
-        renderCourses();
-        recalculateAll();
-      } else if (btn.classList.contains('move-up-btn') && idx > 0) {
-        const tmp = state.courses[idx - 1];
-        state.courses[idx - 1] = state.courses[idx];
-        state.courses[idx] = tmp;
-        saveState();
-        renderCourses();
-        recalculateAll();
-      } else if (btn.classList.contains('move-down-btn') && idx < state.courses.length - 1) {
-        const tmp = state.courses[idx + 1];
-        state.courses[idx + 1] = state.courses[idx];
-        state.courses[idx] = tmp;
-        saveState();
-        renderCourses();
-        recalculateAll();
-      }
-    });
-
-    // Add Course
-    els.btnAddCourse.addEventListener('click', () => {
-      const newCourse = { id: uid(), name: '', hours: '3', grade: 'B+' };
-      state.courses.push(newCourse);
-      saveState();
-      renderCourses();
-      recalculateAll();
-      const nameInput = document.getElementById(`name-${newCourse.id}`);
-      if (nameInput) nameInput.focus();
-    });
-
-    // Cumulative & Target Inputs
-    els.prevGpa.addEventListener('input', () => {
-      state.prevGpa = els.prevGpa.value;
-      saveState();
-      recalculateAll();
-    });
-
-    els.prevHours.addEventListener('input', () => {
-      state.prevHours = els.prevHours.value;
-      saveState();
-      recalculateAll();
-    });
-
-    els.targetGpa.addEventListener('input', () => {
-      state.targetGpa = els.targetGpa.value;
-      saveState();
-      recalculateAll();
-    });
-
-    els.targetHours.addEventListener('input', () => {
-      state.targetHoursOverride = els.targetHours.value;
-      saveState();
-      recalculateAll();
-    });
-
-    // Header Toggles
-    els.btnLangToggle.addEventListener('click', () => {
-      state.lang = state.lang === 'ar' ? 'en' : 'ar';
-      saveState();
-      applyLanguage();
-    });
-
-    els.btnThemeToggle.addEventListener('click', () => {
-      state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      saveState();
-      applyTheme();
-    });
-
-    // Copy & Share
-    els.btnCopyResult.addEventListener('click', handleCopy);
-    els.btnMobileCopy.addEventListener('click', handleCopy);
-    els.btnShareResult.addEventListener('click', handleShare);
-
-    // Grade Scale Modal
-    els.btnOpenScale.addEventListener('click', openScaleModal);
-    els.btnCloseScale.addEventListener('click', closeScaleModal);
-    els.btnSaveScale.addEventListener('click', saveScaleFromModal);
-    els.btnResetScale.addEventListener('click', () => {
-      els.scaleError.textContent = '';
-      renderScaleEditor(DEFAULT_SCALE);
-    });
-    els.presetStandard.addEventListener('click', () => {
-      els.scaleError.textContent = '';
-      renderScaleEditor(DEFAULT_SCALE);
-    });
-    els.presetAlt.addEventListener('click', () => {
-      els.scaleError.textContent = '';
-      renderScaleEditor(ALT_SCALE);
-    });
-    els.scaleModal.addEventListener('click', (e) => {
-      if (e.target === els.scaleModal) closeScaleModal();
-    });
-
-    // Reset Confirmation Modal
-    els.btnReset.addEventListener('click', openResetModal);
-    els.btnCancelReset.addEventListener('click', closeResetModal);
-    els.btnCancelResetX.addEventListener('click', closeResetModal);
-    els.btnConfirmReset.addEventListener('click', confirmReset);
-    els.resetModal.addEventListener('click', (e) => {
-      if (e.target === els.resetModal) closeResetModal();
-    });
-
-    // Escape key closes open modals
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (!els.scaleModal.hidden) closeScaleModal();
-        if (!els.resetModal.hidden) closeResetModal();
-      }
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     11. Initialize App
-     -------------------------------------------------------------------------- */
-  function init() {
-    loadState();
-    applyTheme();
-    els.prevGpa.value = state.prevGpa;
-    els.prevHours.value = state.prevHours;
-    els.targetGpa.value = state.targetGpa;
-    els.targetHours.value = state.targetHoursOverride;
-    bindEvents();
-    applyLanguage();
-    initScrollReveal();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+  } else if(state.targetGpa !== ""){
+    verdict.className = "verdict show warn";
+    verdict.textContent = t("verdictNeedData");
   } else {
-    init();
+    verdict.className = "verdict";
+    verdict.textContent = "";
   }
-})();
+  lastSummary = { semGpa: totals.gpa, cumGpa: cum, needed: needed, hours: totals.hours, count: totals.count };
+}
+
+/* ---------- 8) Copy / Share / Reset / Theme / Language ---------- */
+function buildSummary(){
+  var max = fmtNum(maxScale());
+  var lines = [t("copyHead"), "——————————"];
+  lines.push(fmt("copySem",{g:fmtNum(lastSummary.semGpa), max:max, h:fmtNum(lastSummary.hours,0), n:lastSummary.count}));
+  if(isFinite(lastSummary.cumGpa)) lines.push(fmt("copyCum",{g:fmtNum(lastSummary.cumGpa)}));
+  if(state.targetGpa !== "" && isFinite(lastSummary.needed))
+    lines.push(fmt("copyTarget",{t:fmtNum(parseFloat(state.targetGpa)), g:fmtNum(lastSummary.needed)}));
+  lines.push("STOPER — by Kareem Emad");
+  return lines.join("\n");
+}
+function copyText(text, okMsg){
+  function done(){ showToast(okMsg); }
+  function fail(){ showToast(t("toastCopyFail")); }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, function(){
+      legacyCopy(text) ? done() : fail();
+    });
+  } else { legacyCopy(text) ? done() : fail(); }
+}
+function legacyCopy(text){
+  try{
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    var ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  }catch(e){ return false; }
+}
+function bindActions(){
+  $("copyBtn").addEventListener("click", function(){ copyText(buildSummary(), t("toastCopied")); });
+  $("shareBtn").addEventListener("click", function(){
+    var text = buildSummary();
+    if(navigator.share){
+      navigator.share({ title: document.title, text: text }).catch(function(){ /* user cancelled */ });
+    } else {
+      copyText(text, t("toastCopied"));
+    }
+  });
+  /* Reset uses an in-page confirmation modal (native browser dialogs are unavailable in embedded contexts) */
+  var modal = $("resetModal"), lastFocus = null;
+  $("resetBtn").addEventListener("click", function(){
+    lastFocus = document.activeElement;
+    modal.classList.add("open");
+    $("resetConfirm").focus();
+  });
+  function closeModal(){ modal.classList.remove("open"); if(lastFocus) lastFocus.focus(); }
+  $("resetCancel").addEventListener("click", closeModal);
+  modal.addEventListener("click", function(e){ if(e.target === modal) closeModal(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeModal(); });
+  $("resetConfirm").addEventListener("click", function(){
+    var lang = state.lang, theme = state.theme;
+    try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
+    state = defaultState(); state.lang = lang; state.theme = theme;
+    saveState(); closeModal();
+    syncInputsFromState(); renderCourses(); renderScale();
+    displayedGpa = 0; recalc();
+    showToast(t("toastReset"));
+  });
+
+  $("themeToggle").addEventListener("click", function(){
+    var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    state.theme = next; applyTheme(); saveState();
+  });
+  $("langToggle").addEventListener("click", function(){
+    state.lang = state.lang === "ar" ? "en" : "ar";
+    saveState(); applyLanguage();
+    renderCourses(); renderScale(); recalc();
+  });
+  $("addCourseBtn").addEventListener("click", function(){
+    state.courses.push({id:uid(), name:"", hours:"", grade:"A"});
+    saveState(); renderCourses(); recalc();
+    var inputs = courseListEl.querySelectorAll(".c-name");
+    if(inputs.length) inputs[inputs.length-1].focus();
+  });
+  ["prevGpa","prevHours","targetGpa","plannedHours"].forEach(function(id){
+    $(id).addEventListener("input", function(e){
+      state[id] = e.target.value;
+      /* planned hours auto-follows semester hours until the user edits it */
+      saveState(); recalc();
+    });
+  });
+}
+function syncInputsFromState(){
+  $("prevGpa").value = state.prevGpa;
+  $("prevHours").value = state.prevHours;
+  $("targetGpa").value = state.targetGpa;
+  $("plannedHours").value = state.plannedHours;
+}
+function applyTheme(){
+  var theme = state.theme;
+  if(!theme) theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", theme);
+  $("themeIconMoon").style.display = theme === "dark" ? "none" : "";
+  $("themeIconSun").style.display = theme === "dark" ? "" : "none";
+}
+function applyLanguage(){
+  var lang = state.lang;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  document.title = lang === "ar" ? "حاسبة المعدل التراكمي | GPA Calculator" : "GPA Calculator | حاسبة المعدل التراكمي";
+  $("langToggleText").textContent = lang === "ar" ? "English" : "العربية";
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var key = el.getAttribute("data-i18n");
+    if(I18N[lang][key]) el.textContent = I18N[lang][key];
+  });
+  var steps = $("publishSteps"); steps.innerHTML = "";
+  t("steps") && I18N[lang].steps.forEach(function(s){
+    var li = document.createElement("li"); li.textContent = s; steps.appendChild(li);
+  });
+  runTests(); /* re-render test labels in the new language */
+}
+
+/* ---------- 9) Self-tests: 3 worked examples ----------
+   Example 1 (semester): 3h A (4.0) + 2h B+ (3.3) + 3h A- (3.7)
+     points = 12 + 6.6 + 11.1 = 29.7 → GPA = 29.7 / 8 = 3.7125 → 3.71
+   Example 2 (cumulative): previous 3.20 over 60h + example 1 semester
+     (192 + 29.7) / 68 = 221.7 / 68 = 3.2603 → 3.26
+   Example 3 (target): previous 3.00 over 60h, target 3.20, planned 15h
+     needed = (3.20×75 − 3.00×60) / 15 = (240 − 180) / 15 = 4.00 exactly   */
+function runTests(){
+  var box = $("testResults"); if(!box) return;
+  var tests = [];
+  var ex1 = semesterTotals(
+    [{hours:3,grade:"A"},{hours:2,grade:"B+"},{hours:3,grade:"A-"}], DEFAULT_SCALE);
+  tests.push({ label:"1) Semester GPA — 3h A, 2h B+, 3h A-", expected:3.71, actual:ex1.gpa });
+  var ex2 = cumulativeGPA(3.20, 60, ex1.points, ex1.hours);
+  tests.push({ label:"2) Cumulative — prev 3.20 / 60h + semester above", expected:3.26, actual:ex2 });
+  var ex3 = neededSemesterGPA(3.00, 60, 3.20, 15);
+  tests.push({ label:"3) Target — prev 3.00 / 60h → target 3.20 in 15h", expected:4.00, actual:ex3 });
+
+  box.innerHTML = "";
+  tests.forEach(function(tc){
+    var pass = Math.abs(Number(tc.actual.toFixed(2)) - tc.expected) < 0.005;
+    var line = document.createElement("div");
+    line.className = "test-line";
+    line.innerHTML = "<span>" + tc.label + "<br><small class='muted'>expected " +
+      tc.expected.toFixed(2) + " · got " + fmtNum(tc.actual) + "</small></span>" +
+      '<span class="st ' + (pass ? "pass" : "fail") + '">' + (pass ? t("testPass") : t("testFail")) + "</span>";
+    box.appendChild(line);
+  });
+}
+
+/* ---------- 10) Init ---------- */
+document.addEventListener("DOMContentLoaded", function(){
+  courseListEl = $("courseList");
+  applyTheme();
+  /* Planned hours defaults to this semester's hours until the user types their own plan */
+  if(state.plannedHours === ""){
+    var totals0 = semesterTotals(state.courses, state.scale);
+    if(totals0.hours > 0) state.plannedHours = String(totals0.hours);
+  }
+  applyLanguage();
+  syncInputsFromState();
+  renderCourses();
+  renderScale();
+  bindCourseEvents();
+  bindScaleEvents();
+  bindActions();
+  recalc();
+
+  /* sticky mobile result bar: appears after scrolling past the hero */
+  var bar = document.querySelector(".sticky-bar");
+  if(bar){
+    var onScroll = function(){ bar.classList.toggle("show", window.scrollY > 240); };
+    window.addEventListener("scroll", onScroll, { passive:true });
+    onScroll();
+  }
+});
